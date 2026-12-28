@@ -1,0 +1,56 @@
+name: Retry instance creation
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+# One round at a time: overlapping launch requests are rate limited by Oracle.
+concurrency:
+  group: retry
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+jobs:
+  attempt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - id: retry
+        run: python retry.py
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_AVAILABILITY_DOMAIN: ${{ secrets.OCI_AVAILABILITY_DOMAIN }}
+          OCI_BOOT_VOLUME_OCID: ${{ secrets.OCI_BOOT_VOLUME_OCID }}
+          OCI_SUBNET_OCID: ${{ secrets.OCI_SUBNET_OCID }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+          INSTANCE_NAME: ${{ secrets.INSTANCE_NAME }}
+      # Anything but "no capacity" ends the retries: one issue, then the schedule is switched off.
+      - name: Notify and stop retrying
+        if: always() && steps.retry.outputs.status != '' && steps.retry.outputs.status != 'no_capacity'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.retry.outputs.status }}
+          DETAIL: ${{ steps.retry.outputs.detail }}
+        run: |
+          case "$STATUS" in
+            created) title="Instance created ($DETAIL)"; body="Oracle had capacity and the instance was launched. Read its public IP in the Oracle console." ;;
+            exists)  title="Instance already exists"; body="An instance with the expected name exists. Nothing was created by this run." ;;
+            *)       title="Retry stopped on an unexpected answer ($DETAIL)"; body="Oracle returned an answer the script does not handle. See the run log." ;;
+          esac
+          gh issue create --title "$title" --body "$body The scheduled retry is now disabled. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh workflow disable retry.yml
