@@ -29,12 +29,14 @@ class Instances(unittest.TestCase):
     def test_should_accept_one_named_micro_next_to_the_main_instance(self):
         micro = vm("small", guard.FREE_MICRO_SHAPE, 1, 1)
         other = vm("other", guard.FREE_MICRO_SHAPE, 1, 1)
-        self.assertEqual(guard.judge_instances([micro, vm(), other], "main", "small"), [other])
+        self.assertEqual(guard.judge_instances([micro, vm(), other], "main", ["small"]), [other])
+        self.assertEqual(guard.judge_instances([micro, other], "main", ["small", "other"]), [])
+        self.assertEqual(guard.judge_instances([micro, micro], "main", ["small", "other"]), [micro])
         self.assertEqual(guard.judge_instances([micro], "main"), [micro])
 
     def test_should_flag_the_micro_name_on_another_shape(self):
         bad = vm("small", "VM.Standard.E5.Flex", 1, 8)
-        self.assertEqual(guard.judge_instances([bad], "main", "small"), [bad])
+        self.assertEqual(guard.judge_instances([bad], "main", ["small"]), [bad])
 
 
 class Stops(unittest.TestCase):
@@ -53,7 +55,7 @@ class Stops(unittest.TestCase):
 
 class Storage(unittest.TestCase):
     def test_should_follow_the_thresholds(self):
-        cases = [([volume(100)], 0, set()), ([volume(179)], 3, set()), ([volume(180)], 0, {"storage-near"}),
+        cases = [([volume(100)], 0, set()), ([volume(194)], 3, set()), ([volume(195)], 0, {"storage-near"}),
                  ([volume(200)], 4, {"storage-near", "backups-near"}), ([volume(201)], 6, {"storage-over", "backups-over"}),
                  ([volume(100, vpus=20)], 0, {"storage-over"})]
         for volumes, backups, expected in cases:

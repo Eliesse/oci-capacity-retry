@@ -16,7 +16,7 @@ for code in $CODES; do
     stop-failed)      urgent=1; text="Une VM n'a pas pu être arrêtée : à faire à la main." ;;
     quota-missing)    urgent=1; text="Les quotas ont disparu ou changé : Oracle peut de nouveau créer du payant." ;;
     budget-missing)   text="Le budget Oracle ou son alerte a disparu." ;;
-    storage-near)     text="Les disques atteignent 90 % du gratuit." ;;
+    storage-near)     text="Les disques arrivent presque au bout du gratuit (195 Go sur 200)." ;;
     backups-near)     text="4 sauvegardes de disque sur 5 gratuites." ;;
     resource-unknown) text="Une ressource d'un type inattendu existe. Type indiqué dans le journal." ;;
     check-failed)     text="Une vérification n'a pas pu se faire." ;;

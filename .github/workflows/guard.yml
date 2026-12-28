@@ -41,7 +41,7 @@ jobs:
           OCI_REGION: ${{ secrets.OCI_REGION }}
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
           INSTANCE_NAME: ${{ secrets.INSTANCE_NAME }}
-          MICRO_INSTANCE_NAME: ${{ secrets.MICRO_INSTANCE_NAME }}
+          MICRO_INSTANCE_NAMES: ${{ secrets.MICRO_INSTANCE_NAMES }}
       - name: Alert the owner
         if: always() && (inputs.test_alert || failure() || steps.guard.outputs.codes != '')
         run: bash alert.sh

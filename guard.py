@@ -21,9 +21,9 @@ import oci
 
 FREE_SHAPE = "VM.Standard.A1.Flex"
 FREE_OCPUS, FREE_MEMORY_GB = 2, 12
-FREE_MICRO_SHAPE = "VM.Standard.E2.1.Micro"  # two of them are free, only the named one is expected
+FREE_MICRO_SHAPE = "VM.Standard.E2.1.Micro"  # two of them are free, each expected by name
 FREE_VOLUME_GB, FREE_VPUS, FREE_BACKUPS = 200, 10, 5
-WARN_RATIO = 0.9
+WARN_GB = 195  # the old disk and two micro instances take 194 GB
 # Long enough for late cost data, short enough to go quiet once the cause is fixed.
 COST_WINDOW_DAYS = 3
 GONE = {"TERMINATED", "TERMINATING", "DELETED", "DELETING", "FAULTY"}
@@ -37,12 +37,12 @@ KNOWN_TYPES = {
 STOPS_EVERYTHING = {"charge"}
 
 
-def judge_instances(instances, expected_name, micro_name=""):
+def judge_instances(instances, expected_name, micro_names=()):
     """Return the instances that do not fit in the allowance. The expected one is served first."""
-    extra, ocpus, memory, micros = [], 0, 0, 0
+    extra, ocpus, memory, micros = [], 0, 0, set()
     for instance in sorted(instances, key=lambda i: i.display_name != expected_name):
-        if instance.shape == FREE_MICRO_SHAPE and micro_name and instance.display_name == micro_name and not micros:
-            micros += 1
+        if instance.shape == FREE_MICRO_SHAPE and instance.display_name in set(micro_names) - micros:
+            micros.add(instance.display_name)
             continue
         config = instance.shape_config
         fits = (
@@ -63,7 +63,7 @@ def judge_storage(volumes, backup_count):
     total = sum(volume.size_in_gbs for volume in volumes)
     if total > FREE_VOLUME_GB or any((volume.vpus_per_gb or 0) > FREE_VPUS for volume in volumes):
         codes.add("storage-over")
-    elif total >= FREE_VOLUME_GB * WARN_RATIO:
+    elif total >= WARN_GB:
         codes.add("storage-near")
     if backup_count > FREE_BACKUPS:
         codes.add("backups-over")
@@ -143,7 +143,7 @@ class Account:
         return self.all(self.search.search_resources, query)
 
 
-def inspect(account, expected_name, micro_name=""):
+def inspect(account, expected_name, micro_names=()):
     codes, instances, extra = set(), [], []
 
     def check(label, action):
@@ -157,7 +157,7 @@ def inspect(account, expected_name, micro_name=""):
 
     def compute():
         instances.extend(account.everywhere(account.compute.list_instances))
-        extra.extend(judge_instances(instances, expected_name, micro_name))
+        extra.extend(judge_instances(instances, expected_name, micro_names))
         if extra:
             codes.add("instance-extra")
 
@@ -218,7 +218,7 @@ def main():
     account = Account({key: os.environ[name].strip() for key, name in names.items()})
 
     codes, instances, extra = inspect(
-        account, os.environ["INSTANCE_NAME"].strip(), os.environ.get("MICRO_INSTANCE_NAME", "").strip())
+        account, os.environ["INSTANCE_NAME"].strip(), os.environ.get("MICRO_INSTANCE_NAMES", "").split()[:2])
     stopped = stop(account, to_stop(codes, instances, extra), codes, args.dry_run)
     print(f"Result: {' '.join(sorted(codes)) or 'nothing to report'}, {stopped} instance(s) stopped")
     if os.environ.get("GITHUB_OUTPUT"):
