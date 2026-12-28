@@ -77,3 +77,13 @@ jobs:
         run: |
           sleep 180
           gh workflow run retry.yml --ref "$GITHUB_REF_NAME"
+      # Nothing restarts a broken chain: the scheduler does not fire here. A round that ends
+      # without queueing the next one and without the alert above therefore says so.
+      - name: Alert when the chain stops
+        if: always() && !inputs.test_alert && (failure() || cancelled() || steps.retry.outputs.status == '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue create --assignee "$OWNER" --title "Retry chain stopped" --body "A round ended without queueing the next one: no more creation requests are sent. Restart it from Actions > Retry instance creation > Run workflow. Run: $run_url"
