@@ -1,0 +1,63 @@
+name: Free tier guard
+
+# No `schedule` here on purpose: GitHub disables scheduled workflows after 60 days without
+# activity in a public repository, which would switch the guard off without a word.
+# Each run queues the next one instead. To pause it: gh workflow disable guard.yml
+on:
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: Send a test alert and report only, stop nothing, queue nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: guard-${{ inputs.test_alert && github.run_id || 'loop' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest -q test_guard
+      - id: guard
+        run: python guard.py ${{ inputs.test_alert && '--dry-run' || '' }}
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          INSTANCE_NAME: ${{ secrets.INSTANCE_NAME }}
+      - name: Alert the owner
+        if: always() && (inputs.test_alert || failure() || steps.guard.outputs.codes != '')
+        run: bash alert.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          CODES: ${{ inputs.test_alert && 'test' || steps.guard.outputs.codes || 'guard-broken' }}
+          STOPPED: ${{ steps.guard.outputs.stopped || '0' }}
+
+  # The environment holds this job for an hour before it gets a runner, so waiting costs nothing.
+  next:
+    needs: check
+    if: always() && !inputs.test_alert
+    runs-on: ubuntu-latest
+    environment: hourly-pause
+    timeout-minutes: 5
+    steps:
+      - run: gh workflow run guard.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
