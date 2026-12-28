@@ -2,8 +2,14 @@ name: Retry instance creation
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # Off the round minutes, where scheduled runs are delayed the most.
+    - cron: "2-59/5 * * * *"
   workflow_dispatch:
+    inputs:
+      test_alert:
+        description: Open a test issue to check that the alert reaches the owner
+        type: boolean
+        default: false
 
 # One round at a time: overlapping launch requests are rate limited by Oracle.
 concurrency:
@@ -41,16 +47,23 @@ jobs:
           INSTANCE_NAME: ${{ secrets.INSTANCE_NAME }}
       # Anything but "no capacity" ends the retries: one issue, then the schedule is switched off.
       - name: Notify and stop retrying
-        if: always() && steps.retry.outputs.status != '' && steps.retry.outputs.status != 'no_capacity'
+        if: always() && (inputs.test_alert || (steps.retry.outputs.status != '' && steps.retry.outputs.status != 'no_capacity'))
         env:
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ steps.retry.outputs.status }}
+          STATUS: ${{ inputs.test_alert && 'test' || steps.retry.outputs.status }}
+          OWNER: ${{ github.repository_owner }}
           DETAIL: ${{ steps.retry.outputs.detail }}
         run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$STATUS" = test ]; then
+            gh issue create --assignee "$OWNER" --title "Test alert" --body "Alert check, nothing happened. The scheduled retry stays enabled. Run: $run_url"
+            exit 0
+          fi
           case "$STATUS" in
             created) title="Instance created ($DETAIL)"; body="Oracle had capacity and the instance was launched. Read its public IP in the Oracle console." ;;
             exists)  title="Instance already exists"; body="An instance with the expected name exists. Nothing was created by this run." ;;
             *)       title="Retry stopped on an unexpected answer ($DETAIL)"; body="Oracle returned an answer the script does not handle. See the run log." ;;
           esac
-          gh issue create --title "$title" --body "$body The scheduled retry is now disabled. Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Assigning the owner is what sends the mail and the mobile notification.
+          gh issue create --assignee "$OWNER" --title "$title" --body "$body The scheduled retry is now disabled. Run: $run_url"
           gh workflow disable retry.yml
