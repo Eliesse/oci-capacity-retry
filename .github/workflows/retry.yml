@@ -67,3 +67,13 @@ jobs:
           # Assigning the owner is what sends the mail and the mobile notification.
           gh issue create --assignee "$OWNER" --title "$title" --body "$body The scheduled retry is now disabled. Run: $run_url"
           gh workflow disable retry.yml
+      # GitHub's scheduler is best effort and may not fire at all on a new repository.
+      # Each round therefore queues the next one itself: a workflow_dispatch sent with
+      # GITHUB_TOKEN does start a new run. The concurrency group keeps at most one waiting.
+      - name: Queue the next round
+        if: steps.retry.outputs.status == 'no_capacity' && !inputs.test_alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 180
+          gh workflow run retry.yml --ref "$GITHUB_REF_NAME"
