@@ -127,10 +127,18 @@ def run_round(compute, settings, dry_run):
             time.sleep(PAUSE_BETWEEN_LAUNCHES)
         label = f"{ocpus} OCPU / {memory} GB, fault domain {fault_domain or 'auto'}"
         try:
-            instance = launch(compute, settings, ocpus, memory, fault_domain)
+            try:
+                instance = launch(compute, settings, ocpus, memory, fault_domain)
+            except oci.exceptions.ServiceError as error:
+                if error.status != 429:
+                    raise
+                # Another client asked less than a minute ago: wait and ask once more.
+                print(f"{label}: rate limited, one more try in {PAUSE_BETWEEN_LAUNCHES} s")
+                time.sleep(PAUSE_BETWEEN_LAUNCHES)
+                instance = launch(compute, settings, ocpus, memory, fault_domain)
         except oci.exceptions.ServiceError as error:
             if error.status == 429:
-                print(f"{label}: rate limited, skipped")
+                print(f"{label}: rate limited again, skipped")
                 continue
             if error.status in (500, 502, 503, 504):
                 print(f"{label}: no capacity ({error.status} {error.code})")
