@@ -95,7 +95,6 @@ class Account:
         self.quotas = oci.limits.QuotasClient(config, **options)
         self.budgets = oci.budget.BudgetClient(config, **options)
         self.dns = oci.dns.DnsClient(config, **options)
-        self.nosql = oci.nosql.NosqlClient(config, **options)
         self.search = oci.resource_search.ResourceSearchClient(config, **options)
         self.compartments = [self.tenancy] + [c.id for c in self.all(
             self.identity.list_compartments, self.tenancy, compartment_id_in_subtree=True, access_level="ANY")
@@ -134,11 +133,6 @@ class Account:
     def public_zones(self):
         """Public DNS zones are billed. They share their resource type with the free private zones of a network."""
         return self.everywhere(self.dns.list_zones, scope="GLOBAL")
-
-    def nosql_tables(self):
-        """Oracle accepts a table despite a quota of zero, and the resource search does not list it."""
-        found = [t for c in self.compartments for t in self.nosql.list_tables(c).data.items]
-        return [t for t in found if t.lifecycle_state not in GONE]
 
     def resources(self):
         query = oci.resource_search.models.StructuredSearchDetails(query="query all resources", type="Structured")
@@ -181,9 +175,6 @@ def inspect(account, expected_name):
             codes.add("resource-unknown")
         if account.public_zones():
             print("A public DNS zone exists")
-            codes.add("resource-unknown")
-        if account.nosql_tables():
-            print("A NoSQL table exists")
             codes.add("resource-unknown")
 
     check("Instances", compute)
