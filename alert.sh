@@ -19,6 +19,7 @@ for code in $CODES; do
     storage-near)     text="Les disques arrivent presque au bout du gratuit (195 Go sur 200)." ;;
     backups-near)     text="4 sauvegardes de disque sur 5 gratuites." ;;
     resource-unknown) text="Une ressource d'un type inattendu existe. Type indiqué dans le journal." ;;
+    backup-late)      text="Une sauvegarde quotidienne des VM manque depuis plus de 30 heures." ;;
     check-failed)     text="Une vérification n'a pas pu se faire." ;;
     guard-broken)     text="Le gardien lui-même a planté : plus rien n'est vérifié." ;;
     test)             text="Essai. Aucun problème, rien n'a été arrêté." ;;

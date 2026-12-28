@@ -26,10 +26,11 @@ FREE_VOLUME_GB, FREE_VPUS, FREE_BACKUPS = 200, 10, 5
 WARN_GB = 195  # the old disk and two micro instances take 194 GB
 # Long enough for late cost data, short enough to go quiet once the cause is fixed.
 COST_WINDOW_DAYS = 3
+BACKUP_BUCKET, BACKUP_MAX_HOURS = "vm-backups", 30  # daily backups, a few hours of slack
 GONE = {"TERMINATED", "TERMINATING", "DELETED", "DELETING", "FAULTY"}
 # Free resource types, or types checked one by one below. Any other type is reported.
 KNOWN_TYPES = {
-    "app", "bootvolume", "bootvolumebackup", "budget", "compartment", "consolehistory", "customerdnszone",
+    "app", "bucket", "bootvolume", "bootvolumebackup", "budget", "compartment", "consolehistory", "customerdnszone",
     "dhcpoptions", "dnsresolver", "dnsview", "drg", "group", "identityprovider", "instance", "internetgateway",
     "natgateway", "networksecuritygroup", "policy", "privateip", "publicip", "quota", "routetable", "securitylist",
     "servicegateway", "subnet", "tagdefault", "tagnamespace", "user", "vcn", "vnic", "volume", "volumebackup",
@@ -99,6 +100,7 @@ class Account:
         self.quotas = oci.limits.QuotasClient(config, **options)
         self.budgets = oci.budget.BudgetClient(config, **options)
         self.dns = oci.dns.DnsClient(config, **options)
+        self.objects = oci.object_storage.ObjectStorageClient(config, **options)
         self.search = oci.resource_search.ResourceSearchClient(config, **options)
         self.compartments = [self.tenancy] + [c.id for c in self.all(
             self.identity.list_compartments, self.tenancy, compartment_id_in_subtree=True, access_level="ANY")
@@ -138,12 +140,23 @@ class Account:
         """Public DNS zones are billed. They share their resource type with the free private zones of a network."""
         return self.everywhere(self.dns.list_zones, scope="GLOBAL")
 
+    def late_backups(self, names):
+        """Oracle may reclaim an idle free instance: its last backup must always be recent."""
+        namespace = self.objects.get_namespace().data
+        limit = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=BACKUP_MAX_HOURS)
+        late = []
+        for name in names:
+            found = self.objects.list_objects(namespace, BACKUP_BUCKET, prefix=f"{name}/", fields="name,timeModified").data.objects
+            if not any(item.time_modified > limit for item in found):
+                late.append(name)
+        return late
+
     def resources(self):
         query = oci.resource_search.models.StructuredSearchDetails(query="query all resources", type="Structured")
         return self.all(self.search.search_resources, query)
 
 
-def inspect(account, expected_name, micro_names=()):
+def inspect(account, expected_name, micro_names=(), backups=()):
     codes, instances, extra = set(), [], []
 
     def check(label, action):
@@ -186,6 +199,7 @@ def inspect(account, expected_name, micro_names=()):
     check("Cost", cost)
     check("Resource types", types)
     check("Quotas", lambda: account.quota_in_place() or codes.add("quota-missing"))
+    check("Backups", lambda: account.late_backups(backups) and codes.add("backup-late"))
     check("Budget", lambda: account.budget_in_place() or codes.add("budget-missing"))
     return codes, instances, extra
 
@@ -218,7 +232,8 @@ def main():
     account = Account({key: os.environ[name].strip() for key, name in names.items()})
 
     codes, instances, extra = inspect(
-        account, os.environ["INSTANCE_NAME"].strip(), os.environ.get("MICRO_INSTANCE_NAMES", "").split()[:2])
+        account, os.environ["INSTANCE_NAME"].strip(), os.environ.get("MICRO_INSTANCE_NAMES", "").split()[:2],
+        os.environ.get("BACKUPS", "").split())
     stopped = stop(account, to_stop(codes, instances, extra), codes, args.dry_run)
     print(f"Result: {' '.join(sorted(codes)) or 'nothing to report'}, {stopped} instance(s) stopped")
     if os.environ.get("GITHUB_OUTPUT"):
