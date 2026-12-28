@@ -26,6 +26,17 @@ class Instances(unittest.TestCase):
             self.assertEqual(guard.judge_instances([bad], "main"), [bad])
 
 
+    def test_should_accept_one_named_micro_next_to_the_main_instance(self):
+        micro = vm("small", guard.FREE_MICRO_SHAPE, 1, 1)
+        other = vm("other", guard.FREE_MICRO_SHAPE, 1, 1)
+        self.assertEqual(guard.judge_instances([micro, vm(), other], "main", "small"), [other])
+        self.assertEqual(guard.judge_instances([micro], "main"), [micro])
+
+    def test_should_flag_the_micro_name_on_another_shape(self):
+        bad = vm("small", "VM.Standard.E5.Flex", 1, 8)
+        self.assertEqual(guard.judge_instances([bad], "main", "small"), [bad])
+
+
 class Stops(unittest.TestCase):
     def test_should_stop_only_the_extra_instance_without_a_charge(self):
         main, extra = vm(), vm("other")

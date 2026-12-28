@@ -16,6 +16,7 @@ All account identifiers are repository secrets. See the `env` block of `.github/
 | Budget | Oracle budget `always-free-only`, 1 per month | Oracle sends a mail when 0.01 is charged or forecast |
 | Guard | `guard.py`, every hour through `guard.yml` | Looks for a charge, an extra resource or a missing barrier, opens an issue |
 
+- Expected instances: `INSTANCE_NAME` (A1) and `MICRO_INSTANCE_NAME` (E2.1.Micro), both secrets.
 - The guard stops an extra or oversized instance. On a charge it stops every instance. It never deletes anything.
 - `quotas.txt` must match the Oracle policy line for line, otherwise the guard reports it.
 - Each run queues the next one after the one-hour wait timer of the `hourly-pause` environment.
