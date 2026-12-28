@@ -94,6 +94,8 @@ class Account:
         self.usage = oci.usage_api.UsageapiClient(config, **options)
         self.quotas = oci.limits.QuotasClient(config, **options)
         self.budgets = oci.budget.BudgetClient(config, **options)
+        self.dns = oci.dns.DnsClient(config, **options)
+        self.nosql = oci.nosql.NosqlClient(config, **options)
         self.search = oci.resource_search.ResourceSearchClient(config, **options)
         self.compartments = [self.tenancy] + [c.id for c in self.all(
             self.identity.list_compartments, self.tenancy, compartment_id_in_subtree=True, access_level="ANY")
@@ -128,6 +130,15 @@ class Account:
             rule.type == "ACTUAL" and rule.recipients and rule.lifecycle_state == "ACTIVE"
             for budget in self.all(self.budgets.list_budgets, self.tenancy)
             for rule in self.all(self.budgets.list_alert_rules, budget.id))
+
+    def public_zones(self):
+        """Public DNS zones are billed. They share their resource type with the free private zones of a network."""
+        return self.everywhere(self.dns.list_zones, scope="GLOBAL")
+
+    def nosql_tables(self):
+        """Oracle accepts a table despite a quota of zero, and the resource search does not list it."""
+        found = [t for c in self.compartments for t in self.nosql.list_tables(c).data.items]
+        return [t for t in found if t.lifecycle_state not in GONE]
 
     def resources(self):
         query = oci.resource_search.models.StructuredSearchDetails(query="query all resources", type="Structured")
@@ -167,6 +178,12 @@ def inspect(account, expected_name):
         unknown = judge_types(account.resources())
         if unknown:
             print(f"Resource types outside the list: {sorted(unknown)}")
+            codes.add("resource-unknown")
+        if account.public_zones():
+            print("A public DNS zone exists")
+            codes.add("resource-unknown")
+        if account.nosql_tables():
+            print("A NoSQL table exists")
             codes.add("resource-unknown")
 
     check("Instances", compute)
